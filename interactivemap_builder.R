@@ -3,43 +3,45 @@ library(leaflet)
 library(sf)
 library(htmltools)
 library(htmlwidgets)
-library(rnaturalearth)
-library(leafem)
 library(terra)
 library(tidyverse)
-library(mapview)
 
-# Leer insumos y poner todo en 4326
-im <- rast("Data/Imagen 2000 a 2013.tif")|>
-  project("EPSG:4326")
-im2 <- rast("Data/Imagen 2013 a 2024.tif")|>
-  project("EPSG:4326")
+# Insumos (EPSG:4326) en las subcarpetas de Data
 
-# Arreglar las imágenes RGB y pasarlas a gris
-im[im[[4]] == 0] <- NA
-im2[im2[[4]] == 0] <- NA
+# Rasters de cambios clasificados (código = 10 * clase inicial + clase final)
+im  <- rast("Data/CCUS/ccus_2000_2013.tif")
+im2 <- rast("Data/CCUS/ccus_2013_2024.tif")
 
-# Reclasificar capas
-rcl <- matrix(c(0, 147, NA,
-                147, 250, 2,
-                250, 315, 3,
-                315, 386, 4,
-                386, 474, 5,
-                474, 504, 6,
-                504, 547, 7,
-                547, 635, 8,
-                635, 758, 9,
-                758, 760, 10),
-              ncol = 3,
-              byrow = TRUE)
+# Rasters de cobertura y uso del suelo
+cus <- list("2000" = rast("Data/CUS/cus_2000.tif"),
+            "2013" = rast("Data/CUS/cus_2013.tif"),
+            "2024" = rast("Data/CUS/cus_2024.tif"))
+clases_cus <- read_csv("Data/CUS/clases_cus.csv", show_col_types = FALSE) |>
+  mutate(clase_mixteco = coalesce(clase_mixteco, clase))  # pendiente traducción
 
-im  <- app(im[[1:3]],  fun = "sum") |> classify(rcl)
-im2 <- app(im2[[1:3]], fun = "sum") |> classify(rcl)
+# Créditos y textos pendientes -----
+# Completar antes de exportar
+cita <- list(
+  autores = "Jiménez Quiroz, F., Solórzano, J. V. y García Hernández, J.",
+  anio    = "2027",
+  titulo  = "Mapeo del cambio de cubierta y uso de suelo para el atlas interactivo del municipio de Chalcatongo de Hidalgo, Tlaxiaco, Oaxaca",
+  revista = "Terra Digitalis",
+  volumen = "[VOLUMEN(NÚMERO)]",
+  doi     = "10.22201/igg.25940694e.2027.1.147"
+)
+fecha_elaboracion <- format(Sys.Date(), "%d/%m/%Y")
+
+# Textos de los botones (pendiente: traducción al tu'un savi)
+txt_botones <- list(
+  ubicame  = list(es = "Ubícame",            mix = "Ubícame"),
+  zoom     = list(es = "Zoom a Chalcatongo", mix = "Zoom a Chalcatongo"),
+  creditos = list(es = "Créditos",           mix = "Créditos")
+)
 
 # Tablas de clases y causas -----
-# Tipos de cambio
+# Tipos de cambio (ID = código del raster)
 clases <- tibble(
-  ID = 2:10,
+  ID = c(12, 11, 21, 32, 23, 13, 22, 31, 33),
   es = c("Bosque a zona agrícola",
          "Bosque permanencia",
          "Zona agrícola a bosque",
@@ -80,90 +82,108 @@ colores_causas <- c(
   "Valores y creencias"          = "#377eb8"
 )
 
+# Nivel de cada tipo de causa en el marco de Geist y Lambin (2002)
+# (pendiente: traducción al tu'un savi de los niveles)
+niveles <- list(
+  proxima      = list(es = "Causas próximas",          mix = "Causas próximas",
+                      valor = "Causa próxima"),
+  subyacente   = list(es = "Causas subyacentes",       mix = "Causas subyacentes",
+                      valor = "Causa subyacente"),
+  otros        = list(es = "Otros factores (eventos desencadenantes)",
+                      mix = "Otros factores (eventos desencadenantes)",
+                      valor = "Otros factores"),
+  recuperacion = list(es = "Recuperación de la cubierta",
+                      mix = "Recuperación de la cubierta",
+                      valor = "Recuperación (no aplica)")
+)
+
 # Puntos: causas de cambio -----
-leer_causas <- function(ruta) {
-  st_read(ruta, quiet = TRUE) |>
-    st_transform(4326) |>
-    mutate(Causa = str_squish(Causa))
-}
+# Capas limpias con todos los campos (ver preparar_datos.R)
+poly  <- st_read("Data/Causas de cambio/Causas de cambio 2000-2013.gpkg", quiet = TRUE)
+poly2 <- st_read("Data/Causas de cambio/Causas de cambio 2013-2024.gpkg", quiet = TRUE)
 
-# Español
-poly  <- leer_causas("Data/Causas de cus de 2000 a 2013.gpkg")
-poly2 <- leer_causas("Data/Causas de cus de 2013 a 2024.gpkg")
-
-# Mixteco
-polyM  <- leer_causas("Data/Causas de Cus 2000 a 2013 en mixteco.gpkg")
-poly2M <- leer_causas("Data/Causas de Cus 2013 a 2024 en mixteco.gpkg")
-
-# Unir capas de dos idiomas (Causa.x = español, Causa.y = mixteco)
-poly <- poly |>
-  left_join(polyM |>
-              st_drop_geometry(),
-            by = "Número")
-poly2 <- poly2 |>
-  mutate(across(`Número`, ~as.numeric(.x))) |>
-  left_join(poly2M |>
-              mutate(across(`Número`, ~as.numeric(.x))) |>
-              st_drop_geometry(),
-            by = "Número")
-
-# Nombres en mixteco de cada causa
-causas_mix <- bind_rows(st_drop_geometry(poly)  |> select(Causa.x, Causa.y),
-                        st_drop_geometry(poly2) |> select(Causa.x, Causa.y)) |>
-  distinct(Causa.x, Causa.y) |>
-  filter(!is.na(Causa.y)) |>
-  group_by(Causa.x) |>
+# Nombres en mixteco de cada tipo de causa
+causas_mix <- bind_rows(st_drop_geometry(poly), st_drop_geometry(poly2)) |>
+  distinct(tipo_causa, tipo_causa_mixteco) |>
+  filter(!is.na(tipo_causa_mixteco)) |>
+  group_by(tipo_causa) |>
   slice(1) |>
   ungroup() |>
   deframe()
 
-# Cerros
-cerros <- st_read("Data/Cerros o montes de Chalcatongo en mixteco.gpkg")|>
-  st_transform(4326) |>
-  separate(paraje,
-           into = c("es","mix"),
-           sep = ' "') |>
-  mutate(across(mix, ~str_remove_all(.x, '"')))
+# Parajes (cerros y peñas)
+parajes <- st_read("Data/Parajes/Parajes de Chalcatongo.gpkg", quiet = TRUE) |>
+  mutate(paraje_mixteco = coalesce(paraje_mixteco, paraje))
 
-# Agregar ícono de cerros
+# Límites
+limite   <- st_read("Data/Limites administrativos/Limite municipal de Chalcatongo.gpkg", quiet = TRUE)
+agencias <- st_read("Data/Limites administrativos/Agencias de Chalcatongo.gpkg", quiet = TRUE) |>
+  mutate(nombre_mixteco = coalesce(nombre_mixteco, nombre))
+
+# Agregar ícono de parajes (incrustado en el html)
+peak_uri <- base64enc::dataURI(file = "Data/Parajes/peak.png", mime = "image/png")
 myIcons <- icons(
-  iconUrl = "Data/peak.png",
+  iconUrl = peak_uri,
   iconWidth = 15,
   iconHeight = 15,
   iconAnchorX = 7,
   iconAnchorY = 7,
-  className = "Cerros"
+  className = "Parajes"
 )
 
 # Popups bilingües -----
-# Causas de cambios
-popup_causa <- function(datos) {
+fila <- function(campo, valor) {
+  paste0('<tr><td style="color:#666; padding-right:6px; vertical-align:top;">',
+         campo, '</td><td>', valor, '</td></tr>')
+}
+
+# Causas de cambios: todos los campos de la capa
+popup_causa <- function(d) {
+  coords <- sprintf("%.5f, %.5f", d$latitud, d$longitud)
   paste0(
-    '<div style="font-size:13px; min-width:170px;">',
+    '<div style="font-size:13px; min-width:220px;">',
     '<div class="bi-es">',
-    '<b style="font-size:14px;">', 'Causa de cambio', '</b><br>',
-    datos$Causa.espe.x,
-    '</div>',
+    '<b style="font-size:14px;">', d$causa_especifica, '</b>',
+    '<table style="margin-top:4px;">',
+    fila("Tipo de causa", d$tipo_causa),
+    fila("Nivel", d$nivel_geist_lambin),
+    fila("Agencia", d$agencia),
+    fila("Año", d$anio),
+    fila("Identificador", d$identificador),
+    fila("Lat., lon.", coords),
+    '</table></div>',
     '<div class="bi-mix">',
-    '<b style="font-size:14px;">', "Non kuu ja ni sa'a ja ni na saama", '</b><br>',
-    datos$Causa.espe.y,
-    '</div>',
+    '<b style="font-size:14px;">', d$causa_especifica_mixteco, '</b>',
+    '<table style="margin-top:4px;">',
+    fila("Non kuu ja ni sa'a ja ni na saama", d$tipo_causa_mixteco),
+    fila("Nivel", d$nivel_geist_lambin),
+    fila("Agencia", d$agencia_mixteco),
+    fila("Kuia", d$anio),
+    fila("Identificador", d$identificador),
+    fila("Lat., lon.", coords),
+    '</table></div>',
     '</div>'
   )
 }
-# Cerros
-popups_cerros <- paste0(
+
+# Parajes
+popups_parajes <- paste0(
   '<div style="font-size:13px; min-width:170px;">',
   '<div class="bi-es">',
-  '<b style="font-size:14px;">', 'Cerro', '</b><br>',
-  cerros$es,
+  '<b style="font-size:14px;">', 'Paraje', '</b><br>',
+  parajes$paraje,
   '</div>',
   '<div class="bi-mix">',
   '<b style="font-size:14px;">', 'Yuku ', '</b><br>',
-  cerros$mix,
+  parajes$paraje_mixteco,
   '</div>',
   '</div>'
 )
+
+# Etiquetas de agencias (se muestran al pasar el cursor)
+etiquetas_agencias <- lapply(paste0(
+  "<span class='bi-es'>", agencias$nombre, "</span>",
+  "<span class='bi-mix'>", agencias$nombre_mixteco, "</span>"), HTML)
 
 # Periodos -----
 # Generar prendido/apagado comunes para cada periodo
@@ -198,6 +218,13 @@ etiqueta <- function(es, mix, color = NULL, forma = "cuadro") {
          "</span>")
 }
 
+# Muestra de línea/polígono para el control de capas
+etiqueta_linea <- function(es, mix, color, relleno = "transparent", ancho = 2) {
+  paste0(sprintf("<i class='sw' style='background:%s; border:%spx solid %s'></i>",
+                 relleno, ancho, color),
+         etiqueta(es, mix))
+}
+
 # Marcador pequeño tipo pin (SVG): blanco con un círculo del color de la causa
 tam_marcador <- 25   # ancho en px (el original de awesome markers mide 35)
 
@@ -217,19 +244,24 @@ icono_pin <- function(color, ancho = tam_marcador) {
   )
 }
 
-# Etiqueta de la capa de cambios: nombre + leyenda de las clases debajo
-etiqueta_cambios <- function(es, mix) {
+# Mini leyenda (lista de clases con su color)
+mini_leyenda <- function(colores, es, mix) {
   filas <- paste0(
     "<div class='leg-row'>",
-    "<i class='sw sw-cuadro' style='background:", clases$color, "'></i>",
-    "<span><span class='bi-es'>", htmlEscape(clases$es), "</span>",
-    "<span class='bi-mix'>", htmlEscape(clases$mix), "</span></span>",
+    "<i class='sw sw-cuadro' style='background:", colores, "'></i>",
+    "<span><span class='bi-es'>", htmlEscape(es), "</span>",
+    "<span class='bi-mix'>", htmlEscape(mix), "</span></span>",
     "</div>",
     collapse = "")
+  paste0("<div class='mini-leg'>", filas, "</div>")
+}
+
+# Etiqueta de la capa de cambios: nombre + leyenda de las clases debajo
+etiqueta_cambios <- function(es, mix) {
   paste0("<span class='txt'>",
          "<span class='bi-es'>", htmlEscape(es), "</span>",
          "<span class='bi-mix'>", htmlEscape(mix), "</span>",
-         "<div class='mini-leg'>", filas, "</div>",
+         mini_leyenda(clases$color, clases$es, clases$mix),
          "</span>")
 }
 
@@ -238,13 +270,47 @@ capas <- tibble(id = character(), label = character(),
                 periodo = character(), seccion = character())
 
 # Crear leaflet -----
-mapa <- leaflet::leaflet(options = leafletOptions(zoomControl = FALSE))
+mapa <- leaflet::leaflet(options = leafletOptions(zoomControl = FALSE)) |>
+  leaflet::addMapPane("limites", zIndex = 420) |>
+  leaflet::addMapPane("puntos", zIndex = 450)
 
 # Mapas base
 mapas_base <- c("Esri.WorldTopoMap", "Esri.WorldImagery")
 for (provider in mapas_base) {
   mapa <- mapa |>
     leaflet::addProviderTiles(provider, group = provider)
+}
+
+# Límite municipal y agencias
+mapa <- mapa |>
+  leaflet::addPolylines(data = st_cast(limite, "MULTILINESTRING"),
+                        color = "#222222", weight = 2.5, opacity = 1,
+                        dashArray = "8 4",
+                        group = "limite",
+                        options = pathOptions(pane = "limites")) |>
+  leaflet::addPolygons(data = agencias,
+                       color = "#7a0177", weight = 1.5, opacity = 1,
+                       fillColor = "#7a0177", fillOpacity = 0.08,
+                       label = etiquetas_agencias,
+                       highlightOptions = highlightOptions(weight = 3,
+                                                          fillOpacity = 0.25),
+                       group = "agencias",
+                       options = pathOptions(pane = "limites"))
+
+# Cobertura y uso del suelo (2000, 2013, 2024)
+for (anio in names(cus)) {
+  gid <- paste0("cus_", anio)
+  mapa <- mapa |>
+    leaflet::addRasterImage(
+      raster::raster(terra::as.int(cus[[anio]])),
+      colors = leaflet::colorFactor(clases_cus$color, domain = clases_cus$codigo,
+                                    na.color = "#FFFFFF00"),
+      method = "ngb",
+      opacity = opacidad_cambios,
+      group = gid
+    )
+  capas <- add_row(capas, id = gid, label = etiqueta(anio, anio),
+                   periodo = "cus", seccion = "anio")
 }
 
 # ciclo por periodos
@@ -257,7 +323,8 @@ for (p in periodos) {
   mapa <- mapa |>
     leaflet::addRasterImage(
       raster::raster(r),
-      colors = leaflet::colorFactor(clases$color, domain = clases$ID,
+      colors = leaflet::colorFactor(clases$color, levels = clases$ID,
+                                    ordered = TRUE,  # respetar el orden de clases
                                     na.color = "#FFFFFF00"),
       method = "ngb",
       opacity = opacidad_cambios,
@@ -269,49 +336,66 @@ for (p in periodos) {
                                             subsecciones$cambio$mix),
                    periodo = p$id, seccion = "cambio")
   
-  ## Puntos: una capa por causa de cambio, color según la causa
-  for (k in seq_along(colores_causas)) {
-    causa <- names(colores_causas)[k]
-    sub <- p$puntos |> filter(Causa.x == causa)
-    if (nrow(sub) == 0) next
-    
-    gid <- paste0("causa_", p$id, "_", k)
-    icono <- icono_pin(colores_causas[[k]])
-    
-    mapa <- mapa |>
-      leaflet::addMarkers(data = sub,
-                          icon = icono,
-                          popup = popup_causa(sub),
-                          group = gid)
-    
-    mix <- causas_mix[causa]
-    if (is.na(mix)) mix <- causa
-    
-    capas <- add_row(capas, id = gid,
-                     label = etiqueta(causa, mix, colores_causas[[k]], "circulo"),
-                     periodo = p$id, seccion = "causa")
+  ## Puntos: una capa por tipo de causa, agrupadas por nivel
+  ## (próximas / subyacentes / otros factores / recuperación)
+  for (nv in names(niveles)) {
+    for (k in seq_along(colores_causas)) {
+      causa <- names(colores_causas)[k]
+      sub <- p$puntos |>
+        filter(tipo_causa == causa,
+               nivel_geist_lambin == niveles[[nv]]$valor)
+      if (nrow(sub) == 0) next
+      
+      gid <- paste0("causa_", p$id, "_", k)
+      icono <- icono_pin(colores_causas[[k]])
+      
+      mapa <- mapa |>
+        leaflet::addMarkers(data = sub,
+                            icon = icono,
+                            popup = popup_causa(sub),
+                            group = gid,
+                            options = markerOptions(pane = "puntos"))
+      
+      mix <- causas_mix[causa]
+      if (is.na(mix)) mix <- causa
+      
+      capas <- add_row(capas, id = gid,
+                       label = etiqueta(causa, mix, colores_causas[[k]], "circulo"),
+                       periodo = p$id, seccion = nv)
+    }
   }
 }
 
-# Cerros
+# Parajes
 mapa <- mapa |>
-  leaflet::addMarkers(data = cerros,
-                      popup = popups_cerros,
-                      group = "Cerros",
-                      icon = myIcons)
+  leaflet::addMarkers(data = parajes,
+                      popup = popups_parajes,
+                      group = "Parajes",
+                      icon = myIcons,
+                      options = markerOptions(pane = "puntos"))
 
-# Ocultar al inicio los periodos con visible = FALSE
-ocultas <- capas$id[capas$periodo %in%
-                      map_chr(keep(periodos, ~!.x$visible), "id")]
+# Ocultar al inicio los periodos con visible = FALSE y la cobertura
+ocultas <- c(capas$id[capas$periodo %in%
+                        map_chr(keep(periodos, ~!.x$visible), "id")],
+             capas$id[capas$periodo == "cus"])
 if (length(ocultas) > 0) mapa <- mapa |> leaflet::hideGroup(ocultas)
 
 # Datos para el control de capas agrupado -----
+encabezado <- function(es, mix, extra = "") {
+  paste0("<span class='bi-es'>", es, "</span>",
+         "<span class='bi-mix'>", mix, "</span>", extra)
+}
+
 etiquetas <- c(
   setNames(capas$label, capas$id),
   "Esri.WorldTopoMap" = etiqueta("ESRI Topografía", "ESRI Topografía"),
   "Esri.WorldImagery" = etiqueta("ESRI RGB Satelital", "ESRI RGB Satelital"),
-  "Cerros" = "<img src='Data/peak.png' class='sw-img'>" |>
-    paste0(etiqueta("Cerros", "Yuku"))
+  # Pendiente: traducción al tu'un savi de "Límite municipal" y "Agencias"
+  "limite"   = etiqueta_linea("Límite municipal", "Límite municipal", "#222222"),
+  "agencias" = etiqueta_linea("Agencias (localidades INEGI)", "Agencias (localidades INEGI)",
+                              "#7a0177", relleno = "rgba(122,1,119,.15)", ancho = 1),
+  "Parajes" = paste0("<img src='", peak_uri, "' class='sw-img'>") |>
+    paste0(etiqueta("Parajes", "Yuku"))
 )
 
 datos_control <- list(
@@ -319,18 +403,15 @@ datos_control <- list(
   sections = setNames(
     pmap(capas[, c("periodo", "seccion")], ~list(p = ..1, s = ..2)),
     capas$id),
-  periods = setNames(
-    map(periodos, ~paste0("<span class='bi-es'>", .x$es, "</span>",
-                          "<span class='bi-mix'>", .x$mix, "</span>")),
-    map_chr(periodos, "id")),
-  subs = map(subsecciones["causa"], ~paste0("<span class='bi-es'>", .x$es, "</span>",
-                                            "<span class='bi-mix'>", .x$mix, "</span>"))
+  periods = c(
+    list(cus = encabezado(
+      "Cobertura y uso del suelo", "Cobertura y uso del suelo",
+      mini_leyenda(clases_cus$color, clases_cus$clase, clases_cus$clase_mixteco))),
+    setNames(map(periodos, ~encabezado(.x$es, .x$mix)),
+             map_chr(periodos, "id"))),
+  subs = map(niveles, ~encabezado(.x$es, .x$mix))
 )
 
-# Agregar cerros en los controles de capas
-peak_uri <- base64enc::dataURI(file = "Data/peak.png", mime = "image/png")
-datos_control$labels$Cerros <- sub("Data/peak.png", peak_uri,
-                                   datos_control$labels$Cerros, fixed = TRUE)
 
 # JS: etiquetas bilingües con muestras de color, encabezados por periodo
 # y subsección con casilla para prender/apagar todo el grupo
@@ -464,12 +545,49 @@ titulo <- tags$div(
 )
 
 # Logos. Incrustar logos institucionales 
-logos <- c("Data/logo_unicha.png", "Data/logo_unam.png", "Data/logo_ciga.png")
+logos <- c("Data/Logos/logo_unicha.png", "Data/Logos/logo_unam.png", "Data/Logos/logo_ciga.png",
+           "Data/Logos/logo_terraDigitalis.png")
 logos_ctrl <- tags$div(
   id = "map-logos",
   lapply(logos, function(f) {
     tags$img(src = base64enc::dataURI(file = f, mime = "image/png"))
   })
+)
+
+# Créditos: botón y panel
+cred_btn <- tags$button(
+  id = "cred-btn", onclick = "toggleCreditos()",
+  tags$div(class = "bi-es", paste("ⓘ ", txt_botones$creditos$es)),
+  tags$div(class = "bi-mix", paste("ⓘ ", txt_botones$creditos$mix))
+)
+
+cita_txt <- sprintf("%s (%s). %s. <i>%s</i>, %s. ",
+                    cita$autores, cita$anio, cita$titulo, cita$revista, cita$volumen)
+doi_link <- if (grepl("^10\\.", cita$doi)) {
+  sprintf("<a href='https://doi.org/%1$s' target='_blank'>https://doi.org/%1$s</a>", cita$doi)
+} else cita$doi
+
+# Pendiente: traducción al tu'un savi del panel; por ahora en español
+creditos <- tags$div(
+  id = "map-credits",
+  tags$span(class = "cred-close", onclick = "toggleCreditos()", HTML("&times;")),
+  HTML(paste0(
+    "<b>Créditos</b>",
+    "<p><b>Autores:</b> ", cita$autores, "</p>",
+    "<p><b>Cómo citar:</b> ", cita_txt, "DOI: ", doi_link, "</p>",
+    "<p><b>Cartografía:</b> Fernando Jiménez.</p>",
+    "<p><b>Fuentes de datos:</b> cobertura y uso del suelo de 2000, 2013 y 2024 ",
+    "obtenida por clasificación supervisada (random forest) de mosaicos anuales ",
+    "de imágenes Landsat (cortesía del U.S. Geological Survey, USGS). ",
+    "Causas de cambio y parajes: mapeo participativo con las agencias del municipio ",
+    "de Chalcatongo de Hidalgo. Polígonos de localidades: INEGI, Marco ",
+    "Geoestadístico 2024. Mapas base: Esri.</p>",
+    "<p><b>Fecha de elaboración:</b> ", fecha_elaboracion, "</p>",
+    "<p><b>Licencia:</b> datos ",
+    "<a href='https://creativecommons.org/licenses/by/4.0/deed.es' target='_blank'>CC BY 4.0</a>; ",
+    "código <a href='https://mit-license.org/' target='_blank'>MIT</a>. Datos y código: ",
+    "<a href='https://github.com/JonathanVSV/Chalcatongo_Mapa' target='_blank'>GitHub</a>.</p>"
+  ))
 )
 
 lang_css <- tags$style(HTML("
@@ -537,19 +655,74 @@ lang_css <- tags$style(HTML("
     font-style: italic; font-size: 12px; color: #444;
     margin: 4px 0 2px 6px;
   }
-"))
 
-lang_js <- tags$script(HTML("
-  function toggleLang() {
-    document.body.classList.toggle('lang-mix');
+  /* ── Créditos ───────────────────────────────────────────────────────── */
+  #cred-btn {
+    background: white; border: 2px solid #444; border-radius: 6px;
+    padding: 4px 11px; font-size: 12px; font-weight: bold; cursor: pointer;
+    box-shadow: 0 1px 5px rgba(0,0,0,.4);
+  }
+  #cred-btn:hover { background: #f0f0f0; }
+  #map-credits {
+    display: none; position: fixed; top: 70px; left: 50%;
+    transform: translateX(-50%); z-index: 1002;
+    width: min(520px, calc(100vw - 40px)); max-height: calc(100vh - 120px);
+    overflow-y: auto; background: white; padding: 14px 18px; border-radius: 6px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.45);
+    font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
+    font-size: 13px; line-height: 1.4; color: #333;
+  }
+  #map-credits.open { display: block; }
+  #map-credits p { margin: 6px 0; }
+  .cred-close {
+    position: absolute; top: 6px; right: 12px; cursor: pointer;
+    font-size: 20px; color: #666;
   }
 "))
+
+# Títulos (tooltips) de los botones en ambos idiomas
+titulos_botones <- jsonlite::toJSON(
+  setNames(lapply(txt_botones[c("ubicame", "zoom")], identity),
+           c(txt_botones$ubicame$es, txt_botones$zoom$es)),
+  auto_unbox = TRUE)
+
+lang_js <- tags$script(HTML(paste0("
+  var TITULOS_BOTONES = ", titulos_botones, ";
+  function actualizarTitulos() {
+    var lang = document.body.classList.contains('lang-mix') ? 'mix' : 'es';
+    document.querySelectorAll('[data-title-es]').forEach(function(b) {
+      b.title = b.getAttribute('data-title-' + lang);
+    });
+  }
+  function toggleLang() {
+    document.body.classList.toggle('lang-mix');
+    actualizarTitulos();
+  }
+  function toggleCreditos() {
+    document.getElementById('map-credits').classList.toggle('open');
+  }
+")))
+
+# Marcar los botones con sus títulos en ambos idiomas
+js_titulos <- "
+  function(el, x) {
+    el.querySelectorAll('button[title]').forEach(function(b) {
+      var t = TITULOS_BOTONES[b.title];
+      if (t) {
+        b.setAttribute('data-title-es', t.es);
+        b.setAttribute('data-title-mix', t.mix);
+      }
+    });
+    actualizarTitulos();
+  }"
+
 
 # Controles -----
 mapa <- mapa |>
   addControl(lang_btn, position = "topright") |>
+  addControl(cred_btn, position = "topright") |>
   leaflet::addLayersControl(
-    overlayGroups = c("Cerros", capas$id),
+    overlayGroups = c("limite", "agencias", "Parajes", capas$id),
     baseGroups = mapas_base,
     options = leaflet::layersControlOptions(collapsed = FALSE,
                                             hideSingleBase = TRUE)) |>
@@ -575,30 +748,31 @@ mapa <- mapa |>
     }") |>
   leaflet::addEasyButtonBar(
     leaflet::easyButton(
-      icon = "fa-crosshairs", title = "Ubícame",
+      icon = "fa-crosshairs", title = txt_botones$ubicame$es,
       onClick = leaflet::JS("function(btn, map){ map.locate({setView: true});}")),
     leaflet::easyButton(
       icon = "fa-globe",
-      title = "Zoom a Chalcatongo",
+      title = txt_botones$zoom$es,
       onClick = leaflet::JS("function(btn, map){ map.fitBounds([
                                         [16.92588, -97.63843],
                                         [17.06979, -97.46379]
                                         ]); }"))) |>
   leaflet::addScaleBar(position = "bottomleft",
                        options = leaflet::scaleBarOptions(metric = TRUE,
-                                                          imperial = FALSE))
+                                                          imperial = FALSE)) |>
+  htmlwidgets::onRender(js_titulos)
 
 # prependContent pone el CSS antes del widget; appendContent el JS al final
 mapa <- mapa |>
-  htmlwidgets::prependContent(lang_css, titulo, logos_ctrl) |>
+  htmlwidgets::prependContent(lang_css, titulo, logos_ctrl, creditos) |>
   htmlwidgets::appendContent(lang_js)
 
 mapa
 
 # Exportar a html----
-if (!dir.exists("Map")) {
-  dir.create("Map", recursive = TRUE)
-}
+# Se guarda en la raíz del repositorio (publicado con GitHub Pages)
 htmlwidgets::saveWidget(mapa,
-                        "Map/index.html",
-                        selfcontained = TRUE)
+                        "index.html",
+                        selfcontained = TRUE,
+                        libdir = "lib_tmp",  # se borra al incrustar todo en el html
+                        title = "Mapeo del cambio de cubierta y uso de suelo para el atlas interactivo del municipio de Chalcatongo de Hidalgo, Tlaxiaco, Oaxaca")

@@ -1,4 +1,4 @@
-# Preprocess-----
+# Cargar paquetes utilizados-----
 library(leaflet)
 library(sf)
 library(htmltools)
@@ -22,25 +22,24 @@ cus <- list("2000" = rast("Data/CUS/cus_2000.tif"),
             "2013" = rast("Data/CUS/cus_2013.tif"),
             "2024" = rast("Data/CUS/cus_2024.tif"))
 clases_cus <- read_csv("Data/CUS/clases_cus.csv", show_col_types = FALSE) |>
-  mutate(clase_mixteco = coalesce(clase_mixteco, clase))  # pendiente traducción
+  mutate(clase_mixteco = coalesce(clase_mixteco, clase))
 
-# Créditos y textos pendientes -----
-# Completar antes de exportar
+# Créditos -----
 cita <- list(
   autores = "Jiménez Quiroz, F., Solórzano, J. V. y García Hernández, J.",
   anio    = "2027",
   titulo  = "Mapeo del cambio de cubierta y uso de suelo para el atlas interactivo del municipio de Chalcatongo de Hidalgo, Tlaxiaco, Oaxaca",
   revista = "Terra Digitalis",
-  volumen = "[VOLUMEN(NÚMERO)]",
+  volumen = "11(1)",
   doi     = "10.22201/igg.25940694e.2027.1.147"
 )
 fecha_elaboracion <- format(Sys.Date(), "%d/%m/%Y")
 
-# Textos de los botones (pendiente: traducción al tu'un savi)
+# Textos de los botones
 txt_botones <- list(
-  ubicame  = list(es = "Ubícame",            mix = "Ubícame"),
-  zoom     = list(es = "Zoom a Chalcatongo", mix = "Zoom a Chalcatongo"),
-  creditos = list(es = "Créditos",           mix = "Créditos")
+  ubicame  = list(es = "Ubícame",            mix = "Na nduku ru'u ndeu jiyari"),
+  zoom     = list(es = "Zoom a Chalcatongo", mix = "Tu'a jiri te kuniro ɨn tutu kanuu"),
+  creditos = list(es = "Créditos",           mix = "Kaka nuu")
 )
 
 # Tablas de clases y causas -----
@@ -88,20 +87,34 @@ colores_causas <- c(
 )
 
 # Grupo de cada tipo de causa en el marco de Geist y Lambin (2002)
-# (pendiente: traducción al tu'un savi de los grupos)
 niveles <- list(
-  inmediata  = list(es = "Causas inmediatas",  mix = "Causas inmediatas",
+  inmediata  = list(es = "Causas inmediatas",
+                    mix = "Aa ma koo sau, xi koo xia sau te scha'an ñu'un, xi chaa yu'a te sichi ndɨ'ɨ itu, nduchi xi triu. Te ma kuu va'a",
                     valor = "Causas inmediatas"),
-  subyacente = list(es = "Causas subyacentes", mix = "Causas subyacentes",
+  subyacente = list(es = "Causas subyacentes", mix = "Koo xia tundo'o",
                     valor = "Causas subyacentes"),
-  otros      = list(es = "Otros factores",     mix = "Otros factores",
+  otros      = list(es = "Otros factores",     mix = "Xi koo inka tundo'o te ma kuniyo",
                     valor = "Otros factores")
 )
 
+# Nombres en tu'un savi de tipos de causa que reemplazan a los de las capas
+causas_mix_extra <- c(
+  "Expansión agrícola"           = "Nuu ka ndeya nuu ka jitu",
+  "Evento desencadenante social" = "Xi koo tundo'o ja sa'a ja na sama ñu'un Nuuyo"
+)
+
 # Puntos: causas de cambio -----
-# Capas limpias con todos los campos (ver preparar_datos.R)
+# Capas limpias con todos los campos 
 poly  <- st_read("Data/Causas de cambio/Causas de cambio 2000-2013.gpkg", quiet = TRUE)
 poly2 <- st_read("Data/Causas de cambio/Causas de cambio 2013-2024.gpkg", quiet = TRUE)
+
+# Aplicar los nombres de causa_mix_extra (leyenda y popups)
+reemplazar_causas_mix <- function(d) {
+  d |> mutate(tipo_causa_mixteco = coalesce(unname(causas_mix_extra[tipo_causa]),
+                                            tipo_causa_mixteco))
+}
+poly  <- reemplazar_causas_mix(poly)
+poly2 <- reemplazar_causas_mix(poly2)
 
 # Nombres en mixteco de cada tipo de causa
 causas_mix <- bind_rows(st_drop_geometry(poly), st_drop_geometry(poly2)) |>
@@ -138,6 +151,12 @@ fila <- function(campo, valor) {
          campo, '</td><td>', valor, '</td></tr>')
 }
 
+# Nombre en tu'un savi del grupo de causa (se queda en español si no hay)
+grupo_mix <- function(grupo) {
+  trad <- setNames(map_chr(niveles, "mix"), map_chr(niveles, "valor"))
+  coalesce(unname(trad[grupo]), grupo)
+}
+
 # Causas de cambios: todos los campos de la capa
 popup_causa <- function(d) {
   coords <- sprintf("%.5f, %.5f", d$latitud, d$longitud)
@@ -157,7 +176,7 @@ popup_causa <- function(d) {
     '<b style="font-size:14px;">', d$causa_especifica_mixteco, '</b>',
     '<table style="margin-top:4px;">',
     fila("Non kuu ja ni sa'a ja ni na saama", d$tipo_causa_mixteco),
-    fila("Grupo", d$grupo),
+    fila("Grupo", grupo_mix(d$grupo)),
     fila("Agencia", d$agencia_mixteco),
     fila("Kuia", d$anio),
     fila("Identificador", d$identificador),
@@ -226,7 +245,7 @@ etiqueta_linea <- function(es, mix, color, relleno = "transparent", ancho = 2) {
          etiqueta(es, mix))
 }
 
-# Marcador pequeño tipo pin (SVG): blanco con un círculo del color de la causa
+# Marcador pequeño tipo pin: blanco con un círculo del color de la causa
 tam_marcador <- 25   # ancho en px (el original de awesome markers mide 35)
 
 icono_pin <- function(color, ancho = tam_marcador) {
@@ -298,6 +317,15 @@ mapa <- mapa |>
                        group = "agencias",
                        options = pathOptions(pane = "limites"))
 
+# Orden de dibujo de los rasters: el primero de la leyenda queda encima.
+# Leaflet dibuja los rasters según zIndex (los mapas base usan 1), así que
+# cada raster recibe un zIndex menor que el anterior.
+z_raster <- 100
+siguiente_z <- function() {
+  z_raster <<- z_raster - 1
+  z_raster + 1
+}
+
 # Cobertura y uso del suelo (2000, 2013, 2024)
 for (anio in names(cus)) {
   gid <- paste0("cus_", anio)
@@ -308,7 +336,8 @@ for (anio in names(cus)) {
                                     na.color = "#FFFFFF00"),
       method = "ngb",
       opacity = opacidad_cambios,
-      group = gid
+      group = gid,
+      options = leaflet::gridOptions(zIndex = siguiente_z())
     )
   capas <- add_row(capas, id = gid, label = etiqueta(anio, anios_mix[[anio]]),
                    periodo = "cus", seccion = "anio")
@@ -329,9 +358,10 @@ for (p in periodos) {
                                     na.color = "#FFFFFF00"),
       method = "ngb",
       opacity = opacidad_cambios,
-      group = gid
+      group = gid,
+      options = leaflet::gridOptions(zIndex = siguiente_z())
     )
-  
+
   capas <- add_row(capas, id = gid,
                    label = etiqueta_cambios(subsecciones$cambio$es,
                                             subsecciones$cambio$mix),
@@ -391,9 +421,9 @@ etiquetas <- c(
   setNames(capas$label, capas$id),
   "Esri.WorldTopoMap" = etiqueta("ESRI Topografía", "ESRI Topografía"),
   "Esri.WorldImagery" = etiqueta("ESRI RGB Satelital", "ESRI RGB Satelital"),
-  # Pendiente: traducción al tu'un savi de "Límite municipal" y "Agencias"
-  "limite"   = etiqueta_linea("Límite municipal", "Límite municipal", "#222222"),
-  "agencias" = etiqueta_linea("Agencias y cabecera municipal", "Agencias y cabecera municipal",
+  "limite"   = etiqueta_linea("Límite municipal", "Nuu ka kita'an ji ñu'un Ñuuyo", "#222222"),
+  "agencias" = etiqueta_linea("Agencias y cabecera municipal",
+                              "Ñu'un nuu teeyu ja ka yi'i chii Ñuu Ndeya",
                               "#7a0177", relleno = "rgba(122,1,119,.15)", ancho = 1),
   "Cerros" = paste0("<img src='", peak_uri, "' class='sw-img'>") |>
     paste0(etiqueta("Cerros", "Yuku"))
@@ -406,7 +436,8 @@ datos_control <- list(
     capas$id),
   periods = c(
     list(cus = encabezado(
-      "Cobertura y uso del suelo", "Cobertura y uso del suelo",
+      "Cobertura y uso del suelo",
+      "Nɨɨ ka'anu nuu ñu'un Ñuuyo kuui ñu'un yuu, ñu'un nɨtɨ, ñu'un ndo'yo, ñu'un ichi",
       mini_leyenda(clases_cus$color, clases_cus$clase, clases_cus$clase_mixteco))),
     setNames(map(periodos, ~encabezado(.x$es, .x$mix)),
              map_chr(periodos, "id"))),
@@ -541,7 +572,6 @@ lang_btn <- tags$button(
 titulo <- tags$div(
   id = "map-title",
   tags$div(class = "bi-es", "Mapeo del cambio de cubierta y uso de suelo para el atlas interactivo del municipio de Chalcatongo de Hidalgo, Tlaxiaco, Oaxaca"),
-  # Falta la traducción al tu'un savi; por el momento dejar el título en español
   tags$div(class = "bi-mix", "Tutu nuu kastuu jaa na sama jaa yoo nuu ñu'un ñuuyo Ñuu Ndeya, Ndi jinuu, Nundua")
 )
 
@@ -562,18 +592,18 @@ cred_btn <- tags$button(
   tags$div(class = "bi-mix", paste("ⓘ ", txt_botones$creditos$mix))
 )
 
-cita_txt <- sprintf("%s (%s). %s. <i>%s</i>, %s. ",
+cita_txt <- sprintf("%s (%s). %s. <i>%s</i> %s. ",
                     cita$autores, cita$anio, cita$titulo, cita$revista, cita$volumen)
 doi_link <- if (grepl("^10\\.", cita$doi)) {
   sprintf("<a href='https://doi.org/%1$s' target='_blank'>https://doi.org/%1$s</a>", cita$doi)
 } else cita$doi
 
-# Pendiente: traducción al tu'un savi del panel; por ahora en español
 creditos <- tags$div(
   id = "map-credits",
   tags$span(class = "cred-close", onclick = "toggleCreditos()", HTML("&times;")),
   HTML(paste0(
-    "<b>Créditos</b>",
+    "<b class='bi-es'>", txt_botones$creditos$es, "</b>",
+    "<b class='bi-mix'>", txt_botones$creditos$mix, "</b>",
     "<p><b>Autores:</b> ", cita$autores, "</p>",
     "<p><b>Cómo citar:</b> ", cita_txt, "DOI: ", doi_link, "</p>",
     "<p><b>Cartografía:</b> Fernando Jiménez.</p>",
@@ -726,7 +756,11 @@ mapa <- mapa |>
     overlayGroups = c("limite", "agencias", "Cerros", capas$id),
     baseGroups = mapas_base,
     options = leaflet::layersControlOptions(collapsed = FALSE,
-                                            hideSingleBase = TRUE)) |>
+                                            hideSingleBase = TRUE,
+                                            # Respetar el zIndex de los rasters;
+                                            # si no, el control lo reasigna y la
+                                            # última capa de la lista queda encima
+                                            autoZIndex = FALSE)) |>
   htmlwidgets::onRender(js_control, data = datos_control) |>
   leaflet::addMiniMap(tiles = mapas_base[[1]],
                       toggleDisplay = TRUE,
@@ -771,7 +805,7 @@ mapa <- mapa |>
 mapa
 
 # Exportar a html----
-# Se guarda en la raíz del repositorio (publicado con GitHub Pages)
+# Se guarda en la raíz del repositorio para ser publicado con GitHub Pages desde el repo
 htmlwidgets::saveWidget(mapa,
                         "index.html",
                         selfcontained = TRUE,

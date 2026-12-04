@@ -6,7 +6,7 @@ Mapeo del cambio de cubierta y uso de suelo para el atlas interactivo del munici
 
 Información obtenida mediante un enfoque postclasificatorio. Las clasificaciones de 2000, 2013 y 2024 se obtuvieron mediante una clasificación supervisada, usando random forest, sobre mosaicos anuales sin nubes de imágenes Landsat (USGS). Las causas de cambio y los cerros se obtuvieron mediante un ejercicio de mapeo participativo con las agencias del municipio. Toda la cartografía fue generada por Fernando Jiménez.
 
-**Cita:** Jiménez Quiroz, F., Solórzano, J. V. y García Hernández, J. (2027). Mapeo del cambio de cubierta y uso de suelo para el atlas interactivo del municipio de Chalcatongo de Hidalgo, Tlaxiaco, Oaxaca. *Terra Digitalis*, [VOLUMEN(NÚMERO)]. [https://doi.org/10.22201/igg.25940694e.2027.1.147](https://doi.org/10.22201/igg.25940694e.2027.1.147)
+**Cita:** Jiménez Quiroz, F., Solórzano, J. V. y García Hernández, J. (2027). Mapeo del cambio de cubierta y uso de suelo para el atlas interactivo del municipio de Chalcatongo de Hidalgo, Tlaxiaco, Oaxaca. *Terra Digitalis* 11(1). [https://doi.org/10.22201/igg.25940694e.2027.1.147](https://doi.org/10.22201/igg.25940694e.2027.1.147)
 
 ## Datos (carpeta `Data`, EPSG:4326)
 

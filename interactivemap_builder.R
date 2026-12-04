@@ -8,11 +8,16 @@ library(tidyverse)
 
 # Insumos (EPSG:4326) en las subcarpetas de Data
 
-# Rasters de cambios clasificados (código = 10 * clase inicial + clase final)
+# Rasters de cambios clasificados (código = 10 * clase inicial + clase final;
+# clases: 1 Sin vegetación, 2 Bosque, 3 Zona agrícola)
 im  <- rast("Data/CCUS/ccus_2000_2013.tif")
 im2 <- rast("Data/CCUS/ccus_2013_2024.tif")
 
 # Rasters de cobertura y uso del suelo
+# Nombre de cada año en tu'un savi
+anios_mix <- c("2000" = "Kuia uxi xiko",
+               "2013" = "Kuia oko uxi uni",
+               "2024" = "Kuia oko oko kuun")
 cus <- list("2000" = rast("Data/CUS/cus_2000.tif"),
             "2013" = rast("Data/CUS/cus_2013.tif"),
             "2024" = rast("Data/CUS/cus_2024.tif"))
@@ -41,7 +46,7 @@ txt_botones <- list(
 # Tablas de clases y causas -----
 # Tipos de cambio (ID = código del raster)
 clases <- tibble(
-  ID = c(12, 11, 21, 32, 23, 13, 22, 31, 33),
+  ID = c(23, 22, 32, 13, 31, 21, 33, 12, 11),
   es = c("Bosque a zona agrícola",
          "Bosque permanencia",
          "Zona agrícola a bosque",
@@ -73,28 +78,24 @@ clases$color <- a_hex(clases$color)
 
 # Causas de cambio 
 colores_causas <- c(
-  "Económico"                    = "#a6cee3",
+  "Factores económicos"          = "#a6cee3",
   "Evento desencadenante social" = "#bd0026",
   "Expansión agrícola"           = "#ffff33",
   "Extensión de infraestructura" = "#984ea3",
-  "Revegetación natural"         = "#a65628",
-  "Factor demográfico"           = "#f781bf",
+  "Factores ambientales"         = "#a65628",
+  "Factores demográficos"        = "#f781bf",
   "Valores y creencias"          = "#377eb8"
 )
 
-# Nivel de cada tipo de causa en el marco de Geist y Lambin (2002)
-# (pendiente: traducción al tu'un savi de los niveles)
+# Grupo de cada tipo de causa en el marco de Geist y Lambin (2002)
+# (pendiente: traducción al tu'un savi de los grupos)
 niveles <- list(
-  proxima      = list(es = "Causas próximas",          mix = "Causas próximas",
-                      valor = "Causa próxima"),
-  subyacente   = list(es = "Causas subyacentes",       mix = "Causas subyacentes",
-                      valor = "Causa subyacente"),
-  otros        = list(es = "Otros factores (eventos desencadenantes)",
-                      mix = "Otros factores (eventos desencadenantes)",
-                      valor = "Otros factores"),
-  recuperacion = list(es = "Recuperación de la cubierta",
-                      mix = "Recuperación de la cubierta",
-                      valor = "Recuperación (no aplica)")
+  inmediata  = list(es = "Causas inmediatas",  mix = "Causas inmediatas",
+                    valor = "Causas inmediatas"),
+  subyacente = list(es = "Causas subyacentes", mix = "Causas subyacentes",
+                    valor = "Causas subyacentes"),
+  otros      = list(es = "Otros factores",     mix = "Otros factores",
+                    valor = "Otros factores")
 )
 
 # Puntos: causas de cambio -----
@@ -111,24 +112,24 @@ causas_mix <- bind_rows(st_drop_geometry(poly), st_drop_geometry(poly2)) |>
   ungroup() |>
   deframe()
 
-# Parajes (cerros y peñas)
-parajes <- st_read("Data/Parajes/Parajes de Chalcatongo.gpkg", quiet = TRUE) |>
-  mutate(paraje_mixteco = coalesce(paraje_mixteco, paraje))
+# Cerros (cerros y peñas)
+cerros <- st_read("Data/Cerros/Cerros.gpkg", quiet = TRUE) |>
+  mutate(cerro_mixteco = coalesce(cerro_mixteco, cerro))
 
 # Límites
 limite   <- st_read("Data/Limites administrativos/Limite municipal de Chalcatongo.gpkg", quiet = TRUE)
 agencias <- st_read("Data/Limites administrativos/Agencias de Chalcatongo.gpkg", quiet = TRUE) |>
   mutate(nombre_mixteco = coalesce(nombre_mixteco, nombre))
 
-# Agregar ícono de parajes (incrustado en el html)
-peak_uri <- base64enc::dataURI(file = "Data/Parajes/peak.png", mime = "image/png")
+# Agregar ícono de cerros (incrustado en el html)
+peak_uri <- base64enc::dataURI(file = "Data/Cerros/peak.png", mime = "image/png")
 myIcons <- icons(
   iconUrl = peak_uri,
   iconWidth = 15,
   iconHeight = 15,
   iconAnchorX = 7,
   iconAnchorY = 7,
-  className = "Parajes"
+  className = "Cerros"
 )
 
 # Popups bilingües -----
@@ -146,7 +147,7 @@ popup_causa <- function(d) {
     '<b style="font-size:14px;">', d$causa_especifica, '</b>',
     '<table style="margin-top:4px;">',
     fila("Tipo de causa", d$tipo_causa),
-    fila("Nivel", d$nivel_geist_lambin),
+    fila("Grupo", d$grupo),
     fila("Agencia", d$agencia),
     fila("Año", d$anio),
     fila("Identificador", d$identificador),
@@ -156,7 +157,7 @@ popup_causa <- function(d) {
     '<b style="font-size:14px;">', d$causa_especifica_mixteco, '</b>',
     '<table style="margin-top:4px;">',
     fila("Non kuu ja ni sa'a ja ni na saama", d$tipo_causa_mixteco),
-    fila("Nivel", d$nivel_geist_lambin),
+    fila("Grupo", d$grupo),
     fila("Agencia", d$agencia_mixteco),
     fila("Kuia", d$anio),
     fila("Identificador", d$identificador),
@@ -166,16 +167,16 @@ popup_causa <- function(d) {
   )
 }
 
-# Parajes
-popups_parajes <- paste0(
+# Cerros
+popups_cerros <- paste0(
   '<div style="font-size:13px; min-width:170px;">',
   '<div class="bi-es">',
-  '<b style="font-size:14px;">', 'Paraje', '</b><br>',
-  parajes$paraje,
+  '<b style="font-size:14px;">', 'Cerro', '</b><br>',
+  cerros$cerro,
   '</div>',
   '<div class="bi-mix">',
   '<b style="font-size:14px;">', 'Yuku ', '</b><br>',
-  parajes$paraje_mixteco,
+  cerros$cerro_mixteco,
   '</div>',
   '</div>'
 )
@@ -309,7 +310,7 @@ for (anio in names(cus)) {
       opacity = opacidad_cambios,
       group = gid
     )
-  capas <- add_row(capas, id = gid, label = etiqueta(anio, anio),
+  capas <- add_row(capas, id = gid, label = etiqueta(anio, anios_mix[[anio]]),
                    periodo = "cus", seccion = "anio")
 }
 
@@ -337,13 +338,13 @@ for (p in periodos) {
                    periodo = p$id, seccion = "cambio")
   
   ## Puntos: una capa por tipo de causa, agrupadas por nivel
-  ## (próximas / subyacentes / otros factores / recuperación)
+  ## (causas inmediatas / causas subyacentes / otros factores)
   for (nv in names(niveles)) {
     for (k in seq_along(colores_causas)) {
       causa <- names(colores_causas)[k]
       sub <- p$puntos |>
         filter(tipo_causa == causa,
-               nivel_geist_lambin == niveles[[nv]]$valor)
+               grupo == niveles[[nv]]$valor)
       if (nrow(sub) == 0) next
       
       gid <- paste0("causa_", p$id, "_", k)
@@ -366,11 +367,11 @@ for (p in periodos) {
   }
 }
 
-# Parajes
+# Cerros
 mapa <- mapa |>
-  leaflet::addMarkers(data = parajes,
-                      popup = popups_parajes,
-                      group = "Parajes",
+  leaflet::addMarkers(data = cerros,
+                      popup = popups_cerros,
+                      group = "Cerros",
                       icon = myIcons,
                       options = markerOptions(pane = "puntos"))
 
@@ -392,10 +393,10 @@ etiquetas <- c(
   "Esri.WorldImagery" = etiqueta("ESRI RGB Satelital", "ESRI RGB Satelital"),
   # Pendiente: traducción al tu'un savi de "Límite municipal" y "Agencias"
   "limite"   = etiqueta_linea("Límite municipal", "Límite municipal", "#222222"),
-  "agencias" = etiqueta_linea("Agencias (localidades INEGI)", "Agencias (localidades INEGI)",
+  "agencias" = etiqueta_linea("Agencias y cabecera municipal", "Agencias y cabecera municipal",
                               "#7a0177", relleno = "rgba(122,1,119,.15)", ancho = 1),
-  "Parajes" = paste0("<img src='", peak_uri, "' class='sw-img'>") |>
-    paste0(etiqueta("Parajes", "Yuku"))
+  "Cerros" = paste0("<img src='", peak_uri, "' class='sw-img'>") |>
+    paste0(etiqueta("Cerros", "Yuku"))
 )
 
 datos_control <- list(
@@ -579,7 +580,7 @@ creditos <- tags$div(
     "<p><b>Fuentes de datos:</b> cobertura y uso del suelo de 2000, 2013 y 2024 ",
     "obtenida por clasificación supervisada (random forest) de mosaicos anuales ",
     "de imágenes Landsat (cortesía del U.S. Geological Survey, USGS). ",
-    "Causas de cambio y parajes: mapeo participativo con las agencias del municipio ",
+    "Causas de cambio y cerros: mapeo participativo con las agencias del municipio ",
     "de Chalcatongo de Hidalgo. Polígonos de localidades: INEGI, Marco ",
     "Geoestadístico 2024. Mapas base: Esri.</p>",
     "<p><b>Fecha de elaboración:</b> ", fecha_elaboracion, "</p>",
@@ -722,7 +723,7 @@ mapa <- mapa |>
   addControl(lang_btn, position = "topright") |>
   addControl(cred_btn, position = "topright") |>
   leaflet::addLayersControl(
-    overlayGroups = c("limite", "agencias", "Parajes", capas$id),
+    overlayGroups = c("limite", "agencias", "Cerros", capas$id),
     baseGroups = mapas_base,
     options = leaflet::layersControlOptions(collapsed = FALSE,
                                             hideSingleBase = TRUE)) |>

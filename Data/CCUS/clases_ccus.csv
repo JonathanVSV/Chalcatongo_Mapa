@@ -1,10 +1,10 @@
 codigo,clase_inicial,clase_final,transicion,id_mapa
-12,Bosque,Zona agrícola,Bosque a zona agrícola,2
-11,Bosque,Bosque,Bosque permanencia,3
-21,Zona agrícola,Bosque,Zona agrícola a bosque,4
-32,Sin vegetación,Zona agrícola,Sin vegetación a zona agrícola,5
-23,Zona agrícola,Sin vegetación,Zona agrícola a sin vegetación,6
-13,Bosque,Sin vegetación,Bosque a sin vegetación,7
-22,Zona agrícola,Zona agrícola,Zona agrícola permanencia,8
-31,Sin vegetación,Bosque,Sin vegetación a bosque,9
-33,Sin vegetación,Sin vegetación,Sin vegetación permanencia,10
+23,Bosque,Zona agrícola,Bosque a zona agrícola,2
+22,Bosque,Bosque,Bosque permanencia,3
+32,Zona agrícola,Bosque,Zona agrícola a bosque,4
+13,Sin vegetación,Zona agrícola,Sin vegetación a zona agrícola,5
+31,Zona agrícola,Sin vegetación,Zona agrícola a sin vegetación,6
+21,Bosque,Sin vegetación,Bosque a sin vegetación,7
+33,Zona agrícola,Zona agrícola,Zona agrícola permanencia,8
+12,Sin vegetación,Bosque,Sin vegetación a bosque,9
+11,Sin vegetación,Sin vegetación,Sin vegetación permanencia,10
